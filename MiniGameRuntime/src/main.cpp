@@ -873,7 +873,8 @@ void main()
                 const InputState input = ReadInputState();
 
                 if (!isPaused) {
-                    playerControlSystem.Update(scene.world, scene.player, input.playerDirection, moveSpeed);
+                    const Vec2 simulatedDirection{ 1.0f, 0.0f }; // 给定方向
+                    playerControlSystem.Update(scene.world, scene.player, simulatedDirection, moveSpeed);
 
                     Vec2 previousPlayerPosition{};
                     if (scene.world.HasTransform(scene.player)) {
