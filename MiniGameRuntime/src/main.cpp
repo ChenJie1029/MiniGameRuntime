@@ -745,6 +745,7 @@ void main()
             bool running = true;
             bool isPaused = false;
             bool useSimulatedInput = false;
+            bool simulatedWristValid = true;
 
             // 添加计时器
             const Uint64 performanceFrequency = SDL_GetPerformanceFrequency(); // 计时器每秒计数多少次
@@ -824,6 +825,11 @@ void main()
                     std::cout << (useSimulatedInput ? "[Input] Simulated\n" : "[Input] Keyboard\n");
                 }
 
+                if (actions.toggleSimulatedValidityRequested) {
+                    simulatedWristValid = !simulatedWristValid;
+                    std::cout << (simulatedWristValid ? "[Simulated input] Valid\n" : "[Simulated input] Invalid\n");
+                }
+
                 if (actions.resetRequested) {
                     Entity oldPlayer = scene.player;
                     scene.Reset();
@@ -897,8 +903,13 @@ void main()
                     Vec2 playerDirection = input.playerDirection;
 
                     if (useSimulatedInput) {
-                        const float simulatedWristX = 0.75f;
-                        playerDirection = MapWristXToDirection(simulatedWristX);
+                        if (simulatedWristValid) {
+                            const float simulatedWristX = 0.75f;
+                            playerDirection = MapWristXToDirection(simulatedWristX);
+                        }
+                        else {
+                            playerDirection = Vec2{ 0.0f, 0.0f };
+                        }
                     }
 
                     playerControlSystem.Update(scene.world, scene.player, playerDirection, moveSpeed);

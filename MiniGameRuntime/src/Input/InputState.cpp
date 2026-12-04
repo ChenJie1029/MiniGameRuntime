@@ -68,6 +68,9 @@ InputActions ReadInputActions() {
 			else if (event.key.keysym.sym == SDLK_t) {
 				actions.toggleInputModeRequested = true;
 			}
+			else if (event.key.keysym.sym == SDLK_x) {
+				actions.toggleSimulatedValidityRequested = true;
+			}
 			else if (event.key.keysym.sym == SDLK_F5) {
 				actions.saveRequested = true;
 			}
