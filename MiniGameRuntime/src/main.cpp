@@ -744,6 +744,7 @@ void main()
 
             bool running = true;
             bool isPaused = false;
+            bool useSimulatedInput = false;
 
             // 添加计时器
             const Uint64 performanceFrequency = SDL_GetPerformanceFrequency(); // 计时器每秒计数多少次
@@ -818,6 +819,11 @@ void main()
                     std::cout << (isPaused ? "[Game] Paused\n" : "[Game] Resumed\n");
                 }
 
+                if (actions.toggleInputModeRequested) {
+                    useSimulatedInput = !useSimulatedInput;
+                    std::cout << (useSimulatedInput ? "[Input] Simulated\n" : "[Input] Keyboard\n");
+                }
+
                 if (actions.resetRequested) {
                     Entity oldPlayer = scene.player;
                     scene.Reset();
@@ -888,9 +894,14 @@ void main()
                 const InputState input = ReadInputState();
 
                 if (!isPaused) {
-                    const float simulatedWristX = 0.25f;
-                    const Vec2 simulatedDirection = MapWristXToDirection(simulatedWristX); // 给定方向
-                    playerControlSystem.Update(scene.world, scene.player, simulatedDirection, moveSpeed);
+                    Vec2 playerDirection = input.playerDirection;
+
+                    if (useSimulatedInput) {
+                        const float simulatedWristX = 0.75f;
+                        playerDirection = MapWristXToDirection(simulatedWristX);
+                    }
+
+                    playerControlSystem.Update(scene.world, scene.player, playerDirection, moveSpeed);
 
                     Vec2 previousPlayerPosition{};
                     if (scene.world.HasTransform(scene.player)) {

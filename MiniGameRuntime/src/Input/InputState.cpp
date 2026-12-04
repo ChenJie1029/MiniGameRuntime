@@ -65,6 +65,9 @@ InputActions ReadInputActions() {
 			else if (event.key.keysym.sym == SDLK_p) {
 				actions.pauseRequested = true;
 			}
+			else if (event.key.keysym.sym == SDLK_t) {
+				actions.toggleInputModeRequested = true;
+			}
 			else if (event.key.keysym.sym == SDLK_F5) {
 				actions.saveRequested = true;
 			}
