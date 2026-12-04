@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <filesystem>
 #include <format>
+#include <fstream>
+#include <sstream>
 
 #include <glad/gl.h>
 #include <SDL.h>
@@ -160,70 +162,82 @@ void EndScene() {
     glUseProgram(0);
 }
 
-// 添加Shader编译检查函数
-//bool CheckShaderCompilation(GLuint shader, const char* shaderName) { // 接收需要检查的Shader编号   接收用于输出的名称，例如 "Vertex"或 "Fragment"
-//    GLint compilationSucceeded = GL_FALSE; // 先准备一个变量，初始表示编译失败
-//
-//    glGetShaderiv( // 查询shader  查询内容是编译状态  把结果写进compilationSucceeded
-//        shader,
-//        GL_COMPILE_STATUS,
-//        &compilationSucceeded
-//    );
-//
-//    if (compilationSucceeded == GL_TRUE) {
-//        return true;
-//    }
-//
-//    char errorMessage[1024]{}; // 准备一个能保存1024个字符的C风格字符数组，并初始化为空
-//
-//    glGetShaderInfoLog( // 从Shader中取得编译器错误日志，写入 errorMessage
-//        shader,
-//        static_cast<GLsizei>(sizeof(errorMessage)),
-//        nullptr,
-//        errorMessage
-//    );
-//
-//    std::cout
-//        << shaderName
-//        << " shader compilation failed:"
-//        << std::endl
-//        << errorMessage
-//        << std::endl;
-//
-//    return false;
-//}
+struct PoseSample {
+    int timeMs;
+    float wristX;
+    bool valid;
+};
 
-// 添加Shader Program链接检查
-//bool CheckProgramLinking(GLuint shaderProgram) {
-//    GLint linkingSucceeded = GL_FALSE;
-//
-//    glGetProgramiv(
-//        shaderProgram,
-//        GL_LINK_STATUS,
-//        &linkingSucceeded
-//    );
-//
-//    if (linkingSucceeded == GL_TRUE) {
-//        return true;
-//    }
-//
-//    char errorMessage[1024]{};
-//
-//    glGetProgramInfoLog(
-//        shaderProgram,
-//        static_cast<GLsizei>(sizeof(errorMessage)),
-//        nullptr,
-//        errorMessage
-//    );
-//
-//    std::cout
-//        << "Shader program linking failed:"
-//        << std::endl
-//        << errorMessage
-//        << std::endl;
-//
-//    return false;
-//}
+std::vector<PoseSample> LoadPoseSamples(const std::string& path) {
+    std::ifstream file(path);
+    if (!file) {
+        std::cerr << "[Pose] Cannot open " << path << '\n';
+        return {};
+    }
+
+    std::string line;
+    if (!std::getline(file, line)) {
+        std::cerr << "[Pose] Empty file\n";
+        return {};
+    }
+    if (line.starts_with("\xEF\xBB\xBF")) {
+        line.erase(0, 3);
+    }
+    if (!line.empty() && line.back() == '\r') {
+        line.pop_back();
+    }
+    if (line != "t_ms,wrist_x,valid") {
+        std::cerr << "[Pose] Invalid CSV header\n";
+        return {};
+    }
+
+    std::vector<PoseSample> samples;
+    int lineNumber = 1;
+
+    while (std::getline(file, line)) {
+        ++lineNumber;
+        std::istringstream fields(line);
+        PoseSample sample{};
+        char comma1{};
+        char comma2{};
+        int validFlag{};
+
+        if (!(fields >> sample.timeMs >> comma1 >> sample.wristX
+            >> comma2 >> validFlag)
+            || comma1 != ',' || comma2 != ',') {
+            std::cerr << "[Pose] Line " << lineNumber << " expects t_ms,wrist_x,valid\n";
+            return {};
+        }
+
+        fields >> std::ws;
+        if (!fields.eof() || (validFlag != 0 && validFlag != 1)) {
+            std::cerr << "[Pose] Line " << lineNumber << " has extra data or a bad valid flag\n";
+            return {};
+        }
+        if (!(sample.wristX >= 0.0f && sample.wristX <= 1.0f)) {
+            std::cerr << "[Pose] Line " << lineNumber << " wrist_x must be in [0, 1]\n";
+            return {};
+        }
+        if (sample.timeMs < 0
+            || (!samples.empty() && sample.timeMs <= samples.back().timeMs)) {
+            std::cerr << "[Pose] Line " << lineNumber << " t_ms must be nonnegative and increasing\n";
+            return {};
+        }
+
+        sample.valid = validFlag == 1;
+        samples.push_back(sample);
+    }
+
+    if (file.bad()) {
+        std::cerr << "[Pose] Error reading " << path << '\n';
+        return {};
+    }
+    if (samples.empty()) {
+        std::cerr << "[Pose] No sample rows\n";
+    }
+
+    return samples;
+}
 
 Vec2 MapWristXToDirection(float wristX) {
     constexpr float leftEdge = 0.45f;
@@ -385,65 +399,6 @@ void main()
         << GLAD_VERSION_MINOR(openGLVersion)
         << std::endl;
 
-    //// ----------编译顶点着色器----------
-    //GLuint vertexShader = glCreateShader(GL_VERTEX_SHADER); // 创建顶点着色器对象
-
-    //glShaderSource( // 把源代码交给着色器对象
-    //    vertexShader,
-    //    1,
-    //    &vertexShaderSource,
-    //    nullptr
-    //);
-
-    //glCompileShader(vertexShader); //编译GPU程序 这是编译GLSL着色器，不是编译C++
-
-    //// 检查Shader编译  调用
-    //bool vertexShaderCompiled = CheckShaderCompilation(vertexShader, "Vertex");
-
-    //// ----------编译片段着色器----------
-    //GLuint fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
-
-    //glShaderSource(
-    //    fragmentShader,
-    //    1,
-    //    &fragmentShaderSource,
-    //    nullptr
-    //);
-
-    //glCompileShader(fragmentShader);
-
-    //// 检查Shader编译  调用
-    //bool fragmentShaderCompiled = CheckShaderCompilation(fragmentShader, "Fragment");
-
-    //if (!vertexShaderCompiled || !fragmentShaderCompiled) {
-    //    glDeleteShader(vertexShader);
-    //    glDeleteShader(fragmentShader);
-
-    //    SDL_GL_DeleteContext(openGLContext);
-    //    SDL_DestroyWindow(window);
-    //    SDL_Quit();
-
-    //    return 1;
-    //}
-
-    //// ----------链接Shader Program----------
-    //GLuint shaderProgram = glCreateProgram(); // 创建着色器程序
-    //glAttachShader(shaderProgram, vertexShader); // 把顶点着色器安装到程序上
-    //glAttachShader(shaderProgram, fragmentShader); // 把片段着色器安装到程序上
-    //glLinkProgram(shaderProgram); // 将它们连接成完整的GPU绘制程序
-
-    //if (!CheckProgramLinking(shaderProgram)) { // 链接失败
-    //    glDeleteShader(vertexShader);
-    //    glDeleteShader(fragmentShader);
-    //    glDeleteProgram(shaderProgram);
-
-    //    SDL_GL_DeleteContext(openGLContext);
-    //    SDL_DestroyWindow(window);
-    //    SDL_Quit();
-
-    //    return 1;
-    //}
-
     int exitCode = 1;
 
     if (ShaderProgram shader; shader.Build(vertexShaderSource, fragmentShaderSource)) {
@@ -485,103 +440,6 @@ void main()
             0.5f, 0.35f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f,   // 2: 右上  蓝
             -0.5f, 0.35f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f   // 3: 左上  黄
         };
-
-        //const std::string texturePath = std::string(MGR_ASSET_DIR) + "test.png"; // 拼接图片路径
-
-        //stbi_set_flip_vertically_on_load(true); // 设置加载选项，接下来读取图片时把像素行上下翻转，让返回数据从图片底部开始排列，方便配合前面使用的 OpenGL 纹理坐标约定
-
-        //// 准备三个变量，供加载函数填写结果
-        //int textureWidth = 0; // 图片宽度
-        //int textureHeight = 0; // 图片高度
-        //int textureChannels = 0; // 原始图片通道数
-
-        //unsigned char* texturePixels = stbi_load( // stbi_load负责读取并解码图片  函数返回像素数据的起始地址，保存到 texturePixels
-        //    texturePath.c_str(), // 提供路径字符串的 const char* 地址
-        //    &textureWidth,
-        //    &textureHeight,
-        //    &textureChannels,
-        //    STBI_rgb_alpha // 要求返回的像素统一使用RGBA四通道格式
-        //);
-
-        //if (texturePixels == nullptr) {
-        //    std::cout
-        //        << "Failed to load texture: "
-        //        << texturePath
-        //        << std::endl;
-
-        //    std::cout
-        //        << "Reason: "
-        //        << stbi_failure_reason()
-        //        << std::endl;
-
-        //    glDeleteProgram(shaderProgram); // 	请求删除之前创建的着色器程序，释放其资源
-
-        //    SDL_GL_DeleteContext(openGLContext);
-        //    SDL_DestroyWindow(window);
-        //    SDL_Quit();
-
-        //    return 1;
-        //}
-
-        //GLuint texture = 0; // 准备一个无符号整数变量texture，用于保存纹理编号
-
-        //glGenTextures(1, &texture); // 申请一个纹理编号，并写入texture
-
-        //glActiveTexture(GL_TEXTURE0); // 选择第0号纹理单元。片段着色器中的 objectTexture之后也会使用0号纹理单元
-
-        //glBindTexture(GL_TEXTURE_2D, texture); // 把这个编号对应的纹理绑定为当前操作的二维纹理。之后针对 GL_TEXTURE_2D 的参数设置和图片上传，就作用于它
-
-        //// 设置纹理的取样规则  设置纹理的边界处理方式：当 UV 超出图片范围时，使用最近的边缘颜色
-        //glTexParameteri(
-        //    GL_TEXTURE_2D,
-        //    GL_TEXTURE_WRAP_S,
-        //    GL_CLAMP_TO_EDGE
-        //);
-
-        //glTexParameteri(
-        //    GL_TEXTURE_2D,
-        //    GL_TEXTURE_WRAP_T,
-        //    GL_CLAMP_TO_EDGE
-        //);
-
-        //glTexParameteri(
-        //    GL_TEXTURE_2D,
-        //    GL_TEXTURE_MIN_FILTER, // 纹理显示得比较小时，怎样取颜色
-        //    GL_LINEAR_MIPMAP_LINEAR 
-        //);
-
-        //glTexParameteri(
-        //    GL_TEXTURE_2D,
-        //    GL_TEXTURE_MAG_FILTER, // 纹理显示得比较大时，怎样取颜色
-        //    GL_LINEAR
-        //);
-
-        //// 上传图片
-        //glTexImage2D(
-        //    GL_TEXTURE_2D, // 操作当前绑定的二维纹理
-        //    0, // 上传到第 0 层：原始图像层
-        //    GL_RGBA, // 纹理内部保存 RGBA 分量
-        //    textureWidth, // 图片实际宽度
-        //    textureHeight, // 图片实际高度
-        //    0, // 边框参数，必须为 0
-        //    GL_RGBA, // 传入像素按 R、G、B、A 排列
-        //    GL_UNSIGNED_BYTE, // 每个分量是一个无符号字节
-        //    texturePixels // 从这个地址读取像素数据
-        //);
-
-        //glGenerateMipmap(GL_TEXTURE_2D); // 为当前二维纹理生成 mipmap，也就是同一张图片的一组逐级缩小版本
-
-        //stbi_image_free(texturePixels); // 释放 stbi_load() 为图片分配的 CPU 内存
-
-        //Texture2D texture;
-
-        //if (!texture.LoadFromFile(texturePath)) {
-        //    glDeleteProgram(shaderProgram);
-        //    SDL_GL_DeleteContext(openGLContext);
-        //    SDL_DestroyWindow(window);
-        //    SDL_Quit();
-        //    return 1;
-        //}
 
         const std::string texturePath = std::string(MGR_ASSET_DIR) + "test.png";
 
@@ -712,27 +570,6 @@ void main()
                 indexCount
             };
 
-            //World world; // 创建保存实体和组件的World对象world
-
-            //Entity player = world.CreateEntity(); // 创建玩家ID 类型是Entity
-
-            //world.AddTransform(player, TransformComponent{Vec2{-0.4f, 0.0f}}); // 添加玩家位置
-
-            //world.AddAABB(player, AABBComponent{ 0.2f, 0.2f }); // 添加碰撞体积，半宽高
-
-            //world.AddVelocity(player, VelocityComponent{Vec2{0.0f, 0.0f}}); // 添加速度组件
-
-            //Entity wall = world.CreateEntity();
-
-            //world.AddTransform(wall, TransformComponent{ Vec2{0.5f, 0.0f} });
-
-            //world.AddAABB(wall, AABBComponent{ 0.2f, 0.6f });
-
-            //std::vector<Entity> renderEntities{ // 渲染名单  这个容器只保存需要绘制的Entity ID
-            //    player,
-            //    wall
-            //};
-
             Scene scene;
             scene.Initialize();
 
@@ -747,6 +584,18 @@ void main()
             bool useSimulatedInput = false;
             bool simulatedWristValid = true;
 
+            const std::string posePath = std::string(MGR_ASSET_DIR) + "pose_samples.csv";
+            const std::vector<PoseSample> poseSamples = LoadPoseSamples(posePath);
+
+            if (!poseSamples.empty()) {
+                std::cout << "[Pose] Loaded " << poseSamples.size() << " samples\n";
+
+                for (const PoseSample& sample : poseSamples) {
+                    std::cout << sample.timeMs << ", " << sample.wristX << ", "
+                        << (sample.valid ? 1 : 0) << '\n';
+                }
+            }
+
             // 添加计时器
             const Uint64 performanceFrequency = SDL_GetPerformanceFrequency(); // 计时器每秒计数多少次
             Uint64 previousCounter = SDL_GetPerformanceCounter(); // 取计数器当前的读数，保存到previousCounter，作为之后计算时间差的起点
@@ -759,51 +608,6 @@ void main()
                 float deltaTime = static_cast<float>(currentCounter - previousCounter) / static_cast<float>(performanceFrequency); // 计数差值 / 计数频率 = 具体经过时间
 
                 previousCounter = currentCounter;
-
-                //SDL_Event event;
-
-                ////while (SDL_PollEvent(&event)) {
-                ////    if (event.type == SDL_QUIT) {
-                ////        running = false;
-                ////    }
-                ////    else if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) {
-                ////        running = false;
-                ////    }
-                ////}
-
-                //while (SDL_PollEvent(&event)) {
-                //    if (event.type == SDL_QUIT) {
-                //        running = false;
-                //    }
-                //    else if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) {
-                //        running = false;
-                //    }
-                //    else if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_r && event.key.repeat == 0) {
-                //        Entity oldPlayer = scene.player;
-                //        scene.Reset();
-                //        camera.position = Vec2{ 0.0f, 0.0f };
-
-                //        std::cout << "New player ID: " << scene.player << '\n';
-                //        std::cout << "Render count: " << scene.world.GetDrawableEntities().size() << '\n';
-                //        std::cout << "Old player Transform remains: " << scene.world.HasTransform(oldPlayer) << '\n';
-                //    }
-                //    else if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_DELETE) {
-                //        if (scene.player != INVALID_ENTITY) {
-                //            Entity removedEntity = scene.player; // 保存原玩家ID
-                //            scene.DestroyEntity(removedEntity); // 执行销毁
-
-                //            std::cout << "Player ID: " << scene.player << '\n';
-                //            std::cout << "Render count: " << scene.world.GetDrawableEntities().size() << '\n';
-                //            std::cout << "Transform remains: " << scene.world.HasTransform(removedEntity) << '\n';
-                //            std::cout << "Velocity remains: " << scene.world.HasVelocity(removedEntity) << '\n';
-                //            std::cout << "AABB remains: " << scene.world.HasAABB(removedEntity) << '\n';
-                //        }
-                //    }
-                //}
-
-                //if (!running) {
-                //    break;
-                //}
 
                 const InputActions actions = ReadInputActions();
 
@@ -868,35 +672,6 @@ void main()
                     std::cout << (saved ? "Saved: " : "Save failed: ") << savePath << '\n';
                 }
 
-                //const Uint8* keyboardState = SDL_GetKeyboardState(nullptr); // 第一行是取得键盘按键状态表的地址 1：这个键正被按住 0：这个键没有被按住
-
-                //// 后两行是准备保存当前想移动的方向，初始都为0
-                //float directionX = 0.0f;
-                //float directionY = 0.0f;
-
-                //if (keyboardState[SDL_SCANCODE_W]) {
-                //    directionY += 1.0f;
-                //}
-
-                //if (keyboardState[SDL_SCANCODE_S]) {
-                //    directionY -= 1.0f;
-                //}
-
-                //if (keyboardState[SDL_SCANCODE_A]) {
-                //    directionX -= 1.0f;
-                //}
-
-                //if (keyboardState[SDL_SCANCODE_D]) {
-                //    directionX += 1.0f;
-                //}
-
-                //// 加入归一化操作确保斜向速度和正向速度保持一致
-                //float directionLength = std::sqrt(directionX * directionX + directionY * directionY);
-                //if (directionLength > 0.0f) {
-                //    directionX /= directionLength;
-                //    directionY /= directionLength;
-                //}
-
                 const InputState input = ReadInputState();
 
                 if (!isPaused) {
@@ -936,47 +711,7 @@ void main()
                     camera.position.y += input.cameraDirection.y * cameraSpeed * deltaTime;
                 }
 
-                //VelocityComponent& playerVelocity = world.GetVelocity(player); // 声明一个Velocity组件引用  用输入修改速度
-                //playerVelocity.velocity.x = directionX * moveSpeed; // 这里只计算速度不计算位移，所以不 *deltaTime
-                //playerVelocity.velocity.y = directionY * moveSpeed;
-
-                //world.Update(deltaTime); // *deltaTime用来更新位移
-                //collisionSystem.Update(world); // 用来计算所有的物体碰撞
-
-                //if (scene.world.HasVelocity(scene.player)) {
-                //    VelocityComponent& playerVelocity = scene.world.GetVelocity(scene.player);
-                //    playerVelocity.velocity.x = directionX * moveSpeed;
-                //    playerVelocity.velocity.y = directionY * moveSpeed;
-                //}
-
-                //if (scene.world.HasVelocity(scene.player)) {
-                //    VelocityComponent& playerVelocity = scene.world.GetVelocity(scene.player);
-                //    playerVelocity.velocity = input.playerDirection * moveSpeed;
-                //}
-
-                //Mat4 modelMatrix = CreateModelMatrix(playerSprite.position.x, playerSprite.position.y, playerSprite.rotationRadians, playerSprite.scale.x, playerSprite.scale.y);
-
                 Mat4 viewMatrix = CreateModelMatrix(-camera.position.x, -camera.position.y, 0.0f, 1.0f, 1.0f);
-
-                // 移动摄像头视角
-                //if (keyboardState[SDL_SCANCODE_UP]) {
-                //    camera.position.y += cameraSpeed * deltaTime;
-                //}
-
-                //if (keyboardState[SDL_SCANCODE_DOWN]) {
-                //    camera.position.y -= cameraSpeed * deltaTime;
-                //}
-
-                //if (keyboardState[SDL_SCANCODE_LEFT]) {
-                //    camera.position.x -= cameraSpeed * deltaTime;
-                //}
-
-                //if (keyboardState[SDL_SCANCODE_RIGHT]) {
-                //    camera.position.x += cameraSpeed * deltaTime;
-                //}
-
-                //camera.position.x += input.cameraDirection.x * cameraSpeed * deltaTime;
-                //camera.position.y += input.cameraDirection.y * cameraSpeed * deltaTime;
 
                 // 指定OpenGL清屏颜色 OpenGL颜色范围是：0.0 ～ 1.0  红、绿、蓝、透明度
                 glClearColor(
@@ -990,10 +725,6 @@ void main()
                 glClear(GL_COLOR_BUFFER_BIT);
 
                 BeginScene(renderer, viewMatrix); // 选择Shader、发送Camera矩阵、选择纹理单元并绑定VAO
-
-                //for (Entity entity : renderEntities) { // 依次取出需要绘制的Entity ID
-                //    DrawEntity(renderer, world, entity, texture);
-                //}
 
                 for (Entity entity : scene.world.GetDrawableEntities()) { // 依次取出需要绘制的Entity ID
                     DrawEntity(renderer, scene.world, entity, texture.GetId());
