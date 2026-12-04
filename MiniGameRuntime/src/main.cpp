@@ -225,6 +225,21 @@ void EndScene() {
 //    return false;
 //}
 
+Vec2 MapWristXToDirection(float wristX) {
+    constexpr float leftEdge = 0.45f;
+    constexpr float rightEdge = 0.55f;
+
+    if (wristX < leftEdge) {
+        return Vec2{ -1.0f, 0.0f };
+    }
+
+    if (wristX > rightEdge) {
+        return Vec2{ 1.0f, 0.0f };
+    }
+
+    return Vec2{ 0.0f, 0.0f };
+}
+
 int main(int argc, char* argv[])
 {
     // ----------添加顶点着色器----------
@@ -873,7 +888,8 @@ void main()
                 const InputState input = ReadInputState();
 
                 if (!isPaused) {
-                    const Vec2 simulatedDirection{ 1.0f, 0.0f }; // 给定方向
+                    const float simulatedWristX = 0.25f;
+                    const Vec2 simulatedDirection = MapWristXToDirection(simulatedWristX); // 给定方向
                     playerControlSystem.Update(scene.world, scene.player, simulatedDirection, moveSpeed);
 
                     Vec2 previousPlayerPosition{};
