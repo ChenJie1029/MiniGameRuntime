@@ -239,6 +239,25 @@ std::vector<PoseSample> LoadPoseSamples(const std::string& path) {
     return samples;
 }
 
+// 按照时间选取样本 
+const PoseSample* FindPoseSampleAt(const std::vector<PoseSample>& samples, double playbackMs) { // 姿态样本列表  播放时间
+    constexpr double lastSampleDurationMs = 500.0f; // 最后一个样本在结束后还能"维持有效"500ms。超过这个时间就认为播放已结束
+
+    if (samples.empty() || playbackMs >= samples.back().timeMs + lastSampleDurationMs) { // 播放时间已超过「最后样本时间 + 500ms」→ 播放已结束，没有可用的姿态
+        return nullptr;
+    }
+
+    const PoseSample* current = nullptr;
+    for (const PoseSample& sample : samples) {
+        if (sample.timeMs > playbackMs) {
+            break;
+        }
+        current = &sample;
+    }
+
+    return current;
+}
+
 Vec2 MapWristXToDirection(float wristX) {
     constexpr float leftEdge = 0.45f;
     constexpr float rightEdge = 0.55f;
@@ -352,8 +371,7 @@ void main()
         return 1;
     }
 
-    SDL_GLContext openGLContext =
-        SDL_GL_CreateContext(window); // OpenGL与当前窗口之间的绘图环境和状态集合 没有 OpenGL 上下文，就不能在这个窗口中执行 OpenGL 绘制
+    SDL_GLContext openGLContext = SDL_GL_CreateContext(window); // OpenGL与当前窗口之间的绘图环境和状态集合 没有 OpenGL 上下文，就不能在这个窗口中执行 OpenGL 绘制
 
     if (openGLContext == nullptr) {
         std::cout
@@ -583,6 +601,7 @@ void main()
             bool isPaused = false;
             bool useSimulatedInput = false;
             bool simulatedWristValid = true;
+            double playbackMs = 0.0;
 
             const std::string posePath = std::string(MGR_ASSET_DIR) + "pose_samples.csv";
             const std::vector<PoseSample> poseSamples = LoadPoseSamples(posePath);
@@ -626,7 +645,12 @@ void main()
 
                 if (actions.toggleInputModeRequested) {
                     useSimulatedInput = !useSimulatedInput;
-                    std::cout << (useSimulatedInput ? "[Input] Simulated\n" : "[Input] Keyboard\n");
+
+                    if (useSimulatedInput) {
+                        playbackMs = 0.0;
+                    }
+
+                    std::cout << (useSimulatedInput ? "[Input] CSV playback\n" : "[Input] Keyboard\n");
                 }
 
                 if (actions.toggleSimulatedValidityRequested) {
@@ -678,13 +702,14 @@ void main()
                     Vec2 playerDirection = input.playerDirection;
 
                     if (useSimulatedInput) {
-                        if (simulatedWristValid) {
-                            const float simulatedWristX = 0.75f;
-                            playerDirection = MapWristXToDirection(simulatedWristX);
+                        const PoseSample* sample = FindPoseSampleAt(poseSamples, playbackMs);
+                        playerDirection = Vec2{ 0.0f, 0.0f };
+
+                        if (sample != nullptr && sample->valid && simulatedWristValid) {
+                            playerDirection = MapWristXToDirection(sample->wristX);
                         }
-                        else {
-                            playerDirection = Vec2{ 0.0f, 0.0f };
-                        }
+
+                        playbackMs += static_cast<double>(deltaTime) * 1000.0;
                     }
 
                     playerControlSystem.Update(scene.world, scene.player, playerDirection, moveSpeed);
