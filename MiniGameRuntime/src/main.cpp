@@ -602,6 +602,7 @@ void main()
             bool useSimulatedInput = false;
             bool simulatedWristValid = true;
             double playbackMs = 0.0;
+            const PoseSample* lastLoggedSample = nullptr;
 
             const std::string posePath = std::string(MGR_ASSET_DIR) + "pose_samples.csv";
             const std::vector<PoseSample> poseSamples = LoadPoseSamples(posePath);
@@ -648,6 +649,7 @@ void main()
 
                     if (useSimulatedInput) {
                         playbackMs = 0.0;
+                        lastLoggedSample = nullptr;
                     }
 
                     std::cout << (useSimulatedInput ? "[Input] CSV playback\n" : "[Input] Keyboard\n");
@@ -707,6 +709,17 @@ void main()
 
                         if (sample != nullptr && sample->valid && simulatedWristValid) {
                             playerDirection = MapWristXToDirection(sample->wristX);
+                        }
+
+                        if (sample != lastLoggedSample) {
+                            if (sample != nullptr) {
+                                std::cout << "[Replay] " << sample->timeMs << " ms | valid=" << (sample->valid ? 1 : 0) << " | direction.x=" << playerDirection.x << '\n';
+                            }
+                            else {
+                                std::cout << "[Replay] Finished | direction.x=" << playerDirection.x << '\n';
+                            }
+
+                            lastLoggedSample = sample;
                         }
 
                         playbackMs += static_cast<double>(deltaTime) * 1000.0;
