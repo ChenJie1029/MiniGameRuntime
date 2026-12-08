@@ -611,8 +611,7 @@ void main()
                 std::cout << "[Pose] Loaded " << poseSamples.size() << " samples\n";
 
                 for (const PoseSample& sample : poseSamples) {
-                    std::cout << sample.timeMs << ", " << sample.wristX << ", "
-                        << (sample.valid ? 1 : 0) << '\n';
+                    std::cout << sample.timeMs << ", " << sample.wristX << ", " << (sample.valid ? 1 : 0) << '\n';
                 }
             }
 
