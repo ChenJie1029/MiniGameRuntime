@@ -245,6 +245,15 @@ struct PoseSample {
     bool valid;
 };
 
+bool TryGetSample(const std::vector<PoseSample>& samples, std::size_t index, PoseSample& result) {
+    if (index < samples.size()) {
+        result = samples[index];
+        return true;
+    }
+
+    return false;
+}
+
 std::vector<PoseSample> LoadPoseSamples(const std::string& path) {
     std::ifstream file(path);
     if (!file) {
@@ -683,6 +692,17 @@ void main()
 
             const std::string posePath = std::string(MGR_ASSET_DIR) + "pose_samples.csv";
             const std::vector<PoseSample> poseSamples = LoadPoseSamples(posePath);
+
+            PoseSample testSample{};
+
+            if (TryGetSample(poseSamples, 3, testSample)) {
+                std::cout << "[Try] " << testSample.timeMs << ','
+                    << testSample.wristX << ','
+                    << (testSample.valid ? 1 : 0) << '\n';
+            }
+            else {
+                std::cout << "[Try] No sample\n";
+            }
 
             if (!poseSamples.empty()) {
                 std::cout << "[Pose] Loaded " << poseSamples.size() << " samples\n";
