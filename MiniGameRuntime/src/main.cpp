@@ -8,6 +8,7 @@
 #include <fstream>
 #include <sstream>
 
+#include <winsock2.h>
 #include <glad/gl.h>
 #include <SDL.h>
 
@@ -161,6 +162,82 @@ void EndScene() {
     glBindVertexArray(0); // 解除当前VAO绑定
     glUseProgram(0);
 }
+
+class PoseUdpReceiver {
+public:
+    PoseUdpReceiver() {
+        WSADATA data{};
+        const int startupResult = WSAStartup(MAKEWORD(2, 2), &data);
+        if (startupResult != 0) {
+            std::cerr << "[UDP] Startup failed " << startupResult << '\n';
+            return;
+        }
+        winsockReady_ = true;
+
+        const SOCKET handle = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        if (handle == INVALID_SOCKET) {
+            std::cerr << "[UDP] Socket failed " << WSAGetLastError() << '\n';
+            return;
+        }
+
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_port = htons(5005);
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        u_long nonblocking = 1;
+
+        if (bind(handle, reinterpret_cast<const sockaddr*>(&address),
+            sizeof(address)) == SOCKET_ERROR
+            || ioctlsocket(handle, FIONBIO, &nonblocking) == SOCKET_ERROR) {
+            const int error = WSAGetLastError();
+            closesocket(handle);
+            std::cerr << "[UDP] Setup failed " << error << '\n';
+            return;
+        }
+
+        socket_ = handle;
+        std::cout << "[UDP] Listening on 127.0.0.1:5005\n";
+    }
+
+    ~PoseUdpReceiver() {
+        if (socket_ != INVALID_SOCKET) {
+            closesocket(socket_);
+        }
+        if (winsockReady_) {
+            WSACleanup();
+        }
+    }
+
+    PoseUdpReceiver(const PoseUdpReceiver&) = delete;
+    PoseUdpReceiver& operator=(const PoseUdpReceiver&) = delete;
+
+    bool TryReceive(std::string& packet) {
+        if (socket_ == INVALID_SOCKET) {
+            return false;
+        }
+
+        char buffer[1024];
+        const int size = recvfrom(socket_, buffer, sizeof(buffer), 0, nullptr, nullptr);
+        if (size == SOCKET_ERROR) {
+            const int error = WSAGetLastError();
+            if (error != WSAEWOULDBLOCK) {
+                std::cerr << "[UDP] Receive failed " << error << '\n';
+                if (error != WSAEMSGSIZE) {
+                    closesocket(socket_);
+                    socket_ = INVALID_SOCKET;
+                }
+            }
+            return false;
+        }
+
+        packet.assign(buffer, static_cast<std::size_t>(size));
+        return true;
+    }
+
+private:
+    SOCKET socket_ = INVALID_SOCKET;
+    bool winsockReady_ = false;
+};
 
 struct PoseSample {
     int timeMs;
@@ -622,6 +699,9 @@ void main()
             Uint64 statsStartCounter = previousCounter; // 保存本轮统计的起点
             int statsFrameCount = 0; // 记录从该起点开始完成的帧数
 
+            PoseUdpReceiver poseReceiver;
+            std::string packet;
+
             while (running) {
                 Uint64 currentCounter = SDL_GetPerformanceCounter(); // 取计数器当前的度数，保存到currentCounter，用于计算和previousCounter的差值
                 float deltaTime = static_cast<float>(currentCounter - previousCounter) / static_cast<float>(performanceFrequency); // 计数差值 / 计数频率 = 具体经过时间
@@ -636,6 +716,14 @@ void main()
 
                 if (!running) {
                     break;
+                }
+
+                for (int i = 0; i < 4; ++i) {
+                    if (!poseReceiver.TryReceive(packet)) {
+                        break;
+                    }
+
+                    std::cout << "[UDP] " << packet << '\n';
                 }
 
                 if (actions.pauseRequested) { // 按下P，主循环切换状态

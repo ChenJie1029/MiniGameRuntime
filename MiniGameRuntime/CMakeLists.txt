@@ -79,6 +79,7 @@ target_link_libraries(
     SDL2::SDL2-static
     OpenGL::GL
     glad_gl_core_33
+    ws2_32
 )
 
 add_dependencies(
