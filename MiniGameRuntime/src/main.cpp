@@ -245,6 +245,10 @@ struct PoseSample {
     bool valid;
 };
 
+int GetTimeGapMs(const PoseSample& earlier, const PoseSample& later) {
+    return later.timeMs - earlier.timeMs;
+}
+
 bool TryGetSample(const std::vector<PoseSample>& samples, std::size_t index, PoseSample& result) {
     if (index < samples.size()) {
         result = samples[index];
@@ -704,6 +708,11 @@ void main()
             else {
                 std::cout << "[Try] No sample\n";
             }
+
+            PoseSample first{ 0, 0.25, true };
+            PoseSample second{ 500, 0.50f, true };
+
+            std::cout << "[Gap] " << GetTimeGapMs(first, second) << " ms\n";
 
             if (!poseSamples.empty()) {
                 std::cout << "[Pose] Loaded " << poseSamples.size() << " samples\n";
