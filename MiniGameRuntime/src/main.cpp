@@ -306,40 +306,13 @@ std::vector<PoseSample> LoadPoseSamples(const std::string& path) {
     }
 
     std::vector<PoseSample> samples;
-    int lineNumber = 1;
 
     while (std::getline(file, line)) {
-        ++lineNumber;
-        std::istringstream fields(line);
         PoseSample sample{};
-        char comma1{};
-        char comma2{};
-        int validFlag{};
 
-        if (!(fields >> sample.timeMs >> comma1 >> sample.wristX
-            >> comma2 >> validFlag)
-            || comma1 != ',' || comma2 != ',') {
-            std::cerr << "[Pose] Line " << lineNumber << " expects t_ms,wrist_x,valid\n";
-            return {};
+        if (TryParsePoseSample(line, sample)) {
+            samples.push_back(sample);
         }
-
-        fields >> std::ws;
-        if (!fields.eof() || (validFlag != 0 && validFlag != 1)) {
-            std::cerr << "[Pose] Line " << lineNumber << " has extra data or a bad valid flag\n";
-            return {};
-        }
-        if (!(sample.wristX >= 0.0f && sample.wristX <= 1.0f)) {
-            std::cerr << "[Pose] Line " << lineNumber << " wrist_x must be in [0, 1]\n";
-            return {};
-        }
-        if (sample.timeMs < 0
-            || (!samples.empty() && sample.timeMs <= samples.back().timeMs)) {
-            std::cerr << "[Pose] Line " << lineNumber << " t_ms must be nonnegative and increasing\n";
-            return {};
-        }
-
-        sample.valid = validFlag == 1;
-        samples.push_back(sample);
     }
 
     if (file.bad()) {
