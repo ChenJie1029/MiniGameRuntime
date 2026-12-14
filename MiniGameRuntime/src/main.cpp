@@ -254,6 +254,34 @@ bool TryGetSample(const std::vector<PoseSample>& samples, std::size_t index, Pos
     return false;
 }
 
+bool TryParsePoseSample(const std::string& line, PoseSample& result) {
+    std::istringstream ss(line); // 创建一个输入流ss
+
+    int timeMs{}; // 接收时间
+    char comma1{}; // 接收第一个分隔符
+    float wristX{}; // 接收小数
+    char comma2{}; // 接收第二个分隔符
+    int validFlag{}; // 接收有效标记 0或1
+
+    if (!(ss >> timeMs >> comma1 >> wristX >> comma2 >> validFlag)) { // 每次读取一项，并按从左到右的顺序进行
+        return false;
+    }
+
+    if (comma1 != ',' || comma2 != ',') {
+        return false;
+    }
+
+    if (validFlag != 0 && validFlag != 1) {
+        return false;
+    }
+
+    result.timeMs = timeMs;
+    result.wristX = wristX;
+    result.valid = (validFlag == 1); // 判断标记是不是1
+
+    return true;
+}
+
 std::vector<PoseSample> LoadPoseSamples(const std::string& path) {
     std::ifstream file(path);
     if (!file) {
@@ -695,7 +723,7 @@ void main()
 
             PoseSample testSample{};
 
-            if (TryGetSample(poseSamples, 3, testSample)) {
+            if (TryParsePoseSample("2000,0.75,0", testSample)) {
                 std::cout << "[Try] " << testSample.timeMs << ','
                     << testSample.wristX << ','
                     << (testSample.valid ? 1 : 0) << '\n';
