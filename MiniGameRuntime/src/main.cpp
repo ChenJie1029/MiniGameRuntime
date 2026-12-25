@@ -714,11 +714,21 @@ void main()
 
             std::cout << "[Gap] " << GetTimeGapMs(first, second) << " ms\n";
 
+            PoseSample previousSample{};
+			bool hasPreviousSample = false;
+
             if (!poseSamples.empty()) {
                 std::cout << "[Pose] Loaded " << poseSamples.size() << " samples\n";
 
                 for (const PoseSample& sample : poseSamples) {
+                    if (hasPreviousSample) {
+						std::cout << "[Gap] " << GetTimeGapMs(previousSample, sample) << " ms\n";
+                    }
+
                     std::cout << sample.timeMs << ", " << sample.wristX << ", " << (sample.valid ? 1 : 0) << '\n';
+
+                    previousSample = sample;
+                    hasPreviousSample = true;
                 }
             }
 
