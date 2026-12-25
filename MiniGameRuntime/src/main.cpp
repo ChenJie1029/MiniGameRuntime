@@ -742,6 +742,9 @@ void main()
             PoseUdpReceiver poseReceiver;
             std::string packet;
 
+            PoseSample livePose{}; // 保存最近一次收到的姿态数据
+            Uint64 lastReceiveTime = 0; // 保存游戏最后一次收到可解析数据的时间
+
             while (running) {
                 Uint64 currentCounter = SDL_GetPerformanceCounter(); // 取计数器当前的度数，保存到currentCounter，用于计算和previousCounter的差值
                 float deltaTime = static_cast<float>(currentCounter - previousCounter) / static_cast<float>(performanceFrequency); // 计数差值 / 计数频率 = 具体经过时间
@@ -763,7 +766,11 @@ void main()
                         break;
                     }
 
-                    std::cout << "[UDP] " << packet << '\n';
+                    if (TryParsePoseSample(packet, livePose)) {
+                        lastReceiveTime = SDL_GetTicks64();
+
+                        std::cout << "[UDP] " << packet << '\n';
+                    }
                 }
 
                 if (actions.pauseRequested) { // 按下P，主循环切换状态
@@ -831,25 +838,16 @@ void main()
                     Vec2 playerDirection = input.playerDirection;
 
                     if (useSimulatedInput) {
-                        const PoseSample* sample = FindPoseSampleAt(poseSamples, playbackMs);
                         playerDirection = Vec2{ 0.0f, 0.0f };
 
-                        if (sample != nullptr && sample->valid && simulatedWristValid) {
-                            playerDirection = MapWristXToDirection(sample->wristX);
+                        Uint64 currentTime = SDL_GetTicks64();
+
+                        bool isFresh = currentTime - lastReceiveTime < 300;
+
+                        if (livePose.valid && isFresh && simulatedWristValid) {
+                            playerDirection =
+                                MapWristXToDirection(livePose.wristX);
                         }
-
-                        if (sample != lastLoggedSample) {
-                            if (sample != nullptr) {
-                                std::cout << "[Replay] " << sample->timeMs << " ms | valid=" << (sample->valid ? 1 : 0) << " | direction.x=" << playerDirection.x << '\n';
-                            }
-                            else {
-                                std::cout << "[Replay] Finished | direction.x=" << playerDirection.x << '\n';
-                            }
-
-                            lastLoggedSample = sample;
-                        }
-
-                        playbackMs += static_cast<double>(deltaTime) * 1000.0;
                     }
 
                     playerControlSystem.Update(scene.world, scene.player, playerDirection, moveSpeed);
