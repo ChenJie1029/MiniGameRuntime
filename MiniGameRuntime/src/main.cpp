@@ -7,6 +7,7 @@
 #include <format>
 #include <fstream>
 #include <sstream>
+#include <algorithm>
 
 #include <winsock2.h>
 #include <glad/gl.h>
@@ -364,6 +365,24 @@ Vec2 MapWristXToDirection(float wristX) {
     return Vec2{ 0.0f, 0.0f };
 }
 
+void ClampPosition(Vec2& position, const Vec2& center, const Vec2& half) {
+
+    float limitX = 1.0f - half.x;
+    float limitY = 1.0f - half.y;
+
+    position.x = std::clamp(
+        position.x,
+        center.x - limitX,
+        center.x + limitX
+    );
+
+    position.y = std::clamp(
+        position.y,
+        center.y - limitY,
+        center.y + limitY
+    );
+}
+
 int main(int argc, char* argv[])
 {
     // ----------添加顶点着色器----------
@@ -690,7 +709,7 @@ void main()
 
             bool running = true;
             bool isPaused = false;
-            bool useSimulatedInput = false;
+            bool useSimulatedInput = true;
             bool simulatedWristValid = true;
             double playbackMs = 0.0;
             const PoseSample* lastLoggedSample = nullptr;
@@ -781,12 +800,7 @@ void main()
                 if (actions.toggleInputModeRequested) {
                     useSimulatedInput = !useSimulatedInput;
 
-                    if (useSimulatedInput) {
-                        playbackMs = 0.0;
-                        lastLoggedSample = nullptr;
-                    }
-
-                    std::cout << (useSimulatedInput ? "[Input] CSV playback\n" : "[Input] Keyboard\n");
+                    std::cout << (useSimulatedInput ? "[Input] Live Pose\n" : "[Input] Keyboard\n");
                 }
 
                 if (actions.toggleSimulatedValidityRequested) {
@@ -845,8 +859,7 @@ void main()
                         bool isFresh = currentTime - lastReceiveTime < 300;
 
                         if (livePose.valid && isFresh && simulatedWristValid) {
-                            playerDirection =
-                                MapWristXToDirection(livePose.wristX);
+                            playerDirection = MapWristXToDirection(livePose.wristX);
                         }
                     }
 
@@ -858,6 +871,18 @@ void main()
                     }
 
                     movementSystem.Update(scene.world, deltaTime);
+
+                    // 限制玩家的移动范围
+                    if (scene.world.HasTransform(scene.player) &&
+                        scene.world.HasAABB(scene.player)) {
+
+                        Vec2& position = scene.world.GetTransform(scene.player).position;
+
+                        const Vec2& half = scene.world.GetAABB(scene.player).halfExtents;
+
+                        ClampPosition(position, camera.position, half);
+                    }
+
                     collisionSystem.Update(scene.world);
 
                     if (collisionSystem.Overlaps(scene.world, scene.player, scene.wall)) {
@@ -872,6 +897,18 @@ void main()
 
                     camera.position.x += input.cameraDirection.x * cameraSpeed * deltaTime;
                     camera.position.y += input.cameraDirection.y * cameraSpeed * deltaTime;
+
+                    if (scene.world.HasTransform(scene.player) &&
+                        scene.world.HasAABB(scene.player)) {
+
+                        const Vec2& position =
+                            scene.world.GetTransform(scene.player).position;
+
+                        const Vec2& half =
+                            scene.world.GetAABB(scene.player).halfExtents;
+
+                        ClampPosition(camera.position, position, half);
+                    }
                 }
 
                 Mat4 viewMatrix = CreateModelMatrix(-camera.position.x, -camera.position.y, 0.0f, 1.0f, 1.0f);
@@ -909,8 +946,14 @@ void main()
                     const double averageFrameMs = elapsedSeconds * 1000.0 / statsFrameCount;
 
                     const std::string title = std::format(
-                        "MiniGameRuntime v2 | FPS {:.1f} | Avg {:.2f} ms | Score {} | {}",
-                        fps, averageFrameMs, scene.score, isPaused ? "Paused" : "Running");
+                        "MiniGameRuntime | FPS {:.1f} | Score {} | {} | {} | {}",
+                        fps,
+                        scene.score,
+                        isPaused ? "Paused" : "Running",
+                        useSimulatedInput ? "Live Pose" : "Keyboard",
+                        SDL_GetKeyboardFocus() == window ? "Focused" : "No Focus"
+                    );
+
                     SDL_SetWindowTitle(window, title.c_str());
 
                     statsStartCounter = statsNow;
