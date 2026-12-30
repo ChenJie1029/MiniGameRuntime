@@ -350,16 +350,32 @@ const PoseSample* FindPoseSampleAt(const std::vector<PoseSample>& samples, doubl
     return current;
 }
 
+float SmoothWristX(float previousX, float currentX) {
+    constexpr float alpha = 0.5f;
+    float difference = currentX - previousX;
+
+    return previousX + difference * alpha;
+}
+
 Vec2 MapWristXToDirection(float wristX) {
-    constexpr float leftEdge = 0.45f;
-    constexpr float rightEdge = 0.55f;
+    constexpr float leftEdge = 0.4f;
+    constexpr float rightEdge = 0.6f;
+    constexpr float fullSpeedDistance = 0.2f;
 
     if (wristX < leftEdge) {
-        return Vec2{ -1.0f, 0.0f };
+        float distance = leftEdge - wristX;
+        float strength = distance / fullSpeedDistance;
+        strength = std::clamp(strength, 0.0f, 1.0f);
+
+        return Vec2{ -strength, 0.0f };
     }
 
     if (wristX > rightEdge) {
-        return Vec2{ 1.0f, 0.0f };
+        float distance = wristX - rightEdge;
+        float strength = distance / fullSpeedDistance;
+        strength = std::clamp(strength, 0.0f, 1.0f);
+
+        return Vec2{ strength, 0.0f };
     }
 
     return Vec2{ 0.0f, 0.0f };
@@ -785,10 +801,21 @@ void main()
                         break;
                     }
 
-                    if (TryParsePoseSample(packet, livePose)) {
-                        lastReceiveTime = SDL_GetTicks64();
+                    PoseSample incoming{};
 
-                        std::cout << "[UDP] " << packet << '\n';
+                    if (TryParsePoseSample(packet, incoming)) {
+                        Uint64 now = SDL_GetTicks64();
+
+                        bool canSmooth = livePose.valid && incoming.valid && now - lastReceiveTime < 300;
+
+                        if (canSmooth) {
+                            incoming.wristX = SmoothWristX(livePose.wristX, incoming.wristX);
+                        }
+
+                        livePose = incoming;
+                        lastReceiveTime = now;
+
+                        std::cout << "[UDP] " << packet << " | Smooth X = " << livePose.wristX << '\n';
                     }
                 }
 
