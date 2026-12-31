@@ -40,7 +40,21 @@ add_executable(MiniGameRuntime
     "include/Core/Timer.h" 
     "src/Core/Timer.cpp" 
     "src/Benchmark/BenchmarkEntity.h" 
-    "src/Benchmark/MovementBenchmark.h" "src/Benchmark/CollisionBenchmark.h" "include/Systems/MovementSystem.h" "src/Systems/MovementSystem.cpp" "include/Components/SpriteComponent.h" "include/Input/InputState.h" "src/Input/InputState.cpp" "include/Systems/PlayerControlSystem.h" "src/Systems/PlayerControlSystem.cpp" "include/Resources/Texture2D.h" "src/Resources/Texture2D.cpp" "include/Resources/ShaderProgram.h" "src/Resources/ShaderProgram.cpp")
+    "src/Benchmark/MovementBenchmark.h" 
+    "src/Benchmark/CollisionBenchmark.h" 
+    "include/Systems/MovementSystem.h" 
+    "src/Systems/MovementSystem.cpp" 
+    "include/Components/SpriteComponent.h" 
+    "include/Input/InputState.h" 
+    "src/Input/InputState.cpp" 
+    "include/Systems/PlayerControlSystem.h" 
+    "src/Systems/PlayerControlSystem.cpp" 
+    "include/Resources/Texture2D.h" 
+    "src/Resources/Texture2D.cpp" 
+    "include/Resources/ShaderProgram.h" 
+    "src/Resources/ShaderProgram.cpp" 
+    "include/Input/PoseInput.h" 
+    "src/Input/PoseInput.cpp")
 
     target_compile_definitions(
         MiniGameRuntime

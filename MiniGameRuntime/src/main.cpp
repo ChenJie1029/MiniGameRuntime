@@ -1,12 +1,9 @@
 #include <iostream>
 #include <cmath>
 #include <string>
-#include <vector>
 #include <cstddef>
 #include <filesystem>
 #include <format>
-#include <fstream>
-#include <sstream>
 #include <algorithm>
 
 #include <winsock2.h>
@@ -27,6 +24,7 @@
 
 #include "Systems/MovementSystem.h"
 #include "Input/InputState.h"
+#include "Input/PoseInput.h"
 
 #include "Systems/PlayerControlSystem.h"
 #include "Resources/Texture2D.h"
@@ -240,147 +238,6 @@ private:
     bool winsockReady_ = false;
 };
 
-struct PoseSample {
-    int timeMs;
-    float wristX;
-    bool valid;
-};
-
-int GetTimeGapMs(const PoseSample& earlier, const PoseSample& later) {
-    return later.timeMs - earlier.timeMs;
-}
-
-bool TryGetSample(const std::vector<PoseSample>& samples, std::size_t index, PoseSample& result) {
-    if (index < samples.size()) {
-        result = samples[index];
-        return true;
-    }
-
-    return false;
-}
-
-bool TryParsePoseSample(const std::string& line, PoseSample& result) {
-    std::istringstream ss(line); // 创建一个输入流ss
-
-    int timeMs{}; // 接收时间
-    char comma1{}; // 接收第一个分隔符
-    float wristX{}; // 接收小数
-    char comma2{}; // 接收第二个分隔符
-    int validFlag{}; // 接收有效标记 0或1
-
-    if (!(ss >> timeMs >> comma1 >> wristX >> comma2 >> validFlag)) { // 每次读取一项，并按从左到右的顺序进行
-        return false;
-    }
-
-    if (comma1 != ',' || comma2 != ',') {
-        return false;
-    }
-
-    if (validFlag != 0 && validFlag != 1) {
-        return false;
-    }
-
-    result.timeMs = timeMs;
-    result.wristX = wristX;
-    result.valid = (validFlag == 1); // 判断标记是不是1
-
-    return true;
-}
-
-std::vector<PoseSample> LoadPoseSamples(const std::string& path) {
-    std::ifstream file(path);
-    if (!file) {
-        std::cerr << "[Pose] Cannot open " << path << '\n';
-        return {};
-    }
-
-    std::string line;
-    if (!std::getline(file, line)) {
-        std::cerr << "[Pose] Empty file\n";
-        return {};
-    }
-    if (line.starts_with("\xEF\xBB\xBF")) {
-        line.erase(0, 3);
-    }
-    if (!line.empty() && line.back() == '\r') {
-        line.pop_back();
-    }
-    if (line != "t_ms,wrist_x,valid") {
-        std::cerr << "[Pose] Invalid CSV header\n";
-        return {};
-    }
-
-    std::vector<PoseSample> samples;
-
-    while (std::getline(file, line)) {
-        PoseSample sample{};
-
-        if (TryParsePoseSample(line, sample)) {
-            samples.push_back(sample);
-        }
-    }
-
-    if (file.bad()) {
-        std::cerr << "[Pose] Error reading " << path << '\n';
-        return {};
-    }
-    if (samples.empty()) {
-        std::cerr << "[Pose] No sample rows\n";
-    }
-
-    return samples;
-}
-
-// 按照时间选取样本 
-const PoseSample* FindPoseSampleAt(const std::vector<PoseSample>& samples, double playbackMs) { // 姿态样本列表  播放时间
-    constexpr double lastSampleDurationMs = 500.0f; // 最后一个样本在结束后还能"维持有效"500ms。超过这个时间就认为播放已结束
-
-    if (samples.empty() || playbackMs >= samples.back().timeMs + lastSampleDurationMs) { // 播放时间已超过「最后样本时间 + 500ms」→ 播放已结束，没有可用的姿态
-        return nullptr;
-    }
-
-    const PoseSample* current = nullptr;
-    for (const PoseSample& sample : samples) {
-        if (sample.timeMs > playbackMs) {
-            break;
-        }
-        current = &sample;
-    }
-
-    return current;
-}
-
-float SmoothWristX(float previousX, float currentX) {
-    constexpr float alpha = 0.5f;
-    float difference = currentX - previousX;
-
-    return previousX + difference * alpha;
-}
-
-Vec2 MapWristXToDirection(float wristX) {
-    constexpr float leftEdge = 0.4f;
-    constexpr float rightEdge = 0.6f;
-    constexpr float fullSpeedDistance = 0.2f;
-
-    if (wristX < leftEdge) {
-        float distance = leftEdge - wristX;
-        float strength = distance / fullSpeedDistance;
-        strength = std::clamp(strength, 0.0f, 1.0f);
-
-        return Vec2{ -strength, 0.0f };
-    }
-
-    if (wristX > rightEdge) {
-        float distance = wristX - rightEdge;
-        float strength = distance / fullSpeedDistance;
-        strength = std::clamp(strength, 0.0f, 1.0f);
-
-        return Vec2{ strength, 0.0f };
-    }
-
-    return Vec2{ 0.0f, 0.0f };
-}
-
 void ClampPosition(Vec2& position, const Vec2& center, const Vec2& half) {
 
     float limitX = 1.0f - half.x;
@@ -578,16 +435,21 @@ void main()
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); // 这句规定混合比例(当前片元颜色乘以自己的Alpha, 背景颜色乘以 1−当前片元的Alpha)    最终颜色 = 当前颜色×Alpha + 背景颜色×(1 − Alpha)
 
         constexpr float rectangleVertices[] = {
-            // 位置：X      Y      Z    颜色：R   G   B   // UV
-            -0.5f, -0.35f, 0.0f, 1.0, 0.0f, 0.0f, 0.0f, 0.0f,  // 0: 左下  红
-            0.5f, -0.35f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f,  // 1: 右下  绿
-            0.5f, 0.35f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f,   // 2: 右上  蓝
-            -0.5f, 0.35f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f   // 3: 左上  黄
+            // X      Y       Z     R     G     B     U     V
+            -0.5f, -0.5f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+             0.5f, -0.5f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f,
+             0.5f,  0.5f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f,
+            -0.5f,  0.5f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f
         };
 
-        const std::string texturePath = std::string(MGR_ASSET_DIR) + "test.png";
+        const std::string playerPath = std::string(MGR_ASSET_DIR) + "player.png";
 
-        if (Texture2D texture; texture.LoadFromFile(texturePath)) {
+        const std::string coinPath = std::string(MGR_ASSET_DIR) + "coin.png";
+
+        Texture2D playerTexture;
+        Texture2D coinTexture;
+
+        if (playerTexture.LoadFromFile(playerPath) && coinTexture.LoadFromFile(coinPath)) {
 
             // constexpr float moveStep = 0.1f; //定义一个编译时常量 moveStep，值为 0.1f，用于表示每次执行移动更新时增加或减少多少
             constexpr float moveSpeed = 0.8f;
@@ -725,47 +587,11 @@ void main()
 
             bool running = true;
             bool isPaused = false;
-            bool useSimulatedInput = true;
-            bool simulatedWristValid = true;
-            double playbackMs = 0.0;
-            const PoseSample* lastLoggedSample = nullptr;
+            bool usePoseInput = true;
+            bool poseControlEnabled = true;
 
-            const std::string posePath = std::string(MGR_ASSET_DIR) + "pose_samples.csv";
-            const std::vector<PoseSample> poseSamples = LoadPoseSamples(posePath);
-
-            PoseSample testSample{};
-
-            if (TryParsePoseSample("2000,0.75,0", testSample)) {
-                std::cout << "[Try] " << testSample.timeMs << ','
-                    << testSample.wristX << ','
-                    << (testSample.valid ? 1 : 0) << '\n';
-            }
-            else {
-                std::cout << "[Try] No sample\n";
-            }
-
-            PoseSample first{ 0, 0.25, true };
-            PoseSample second{ 500, 0.50f, true };
-
-            std::cout << "[Gap] " << GetTimeGapMs(first, second) << " ms\n";
-
-            PoseSample previousSample{};
-			bool hasPreviousSample = false;
-
-            if (!poseSamples.empty()) {
-                std::cout << "[Pose] Loaded " << poseSamples.size() << " samples\n";
-
-                for (const PoseSample& sample : poseSamples) {
-                    if (hasPreviousSample) {
-						std::cout << "[Gap] " << GetTimeGapMs(previousSample, sample) << " ms\n";
-                    }
-
-                    std::cout << sample.timeMs << ", " << sample.wristX << ", " << (sample.valid ? 1 : 0) << '\n';
-
-                    previousSample = sample;
-                    hasPreviousSample = true;
-                }
-            }
+            Uint64 feedbackEndTime = 0;
+            bool lastCaught = false;
 
             // 添加计时器
             const Uint64 performanceFrequency = SDL_GetPerformanceFrequency(); // 计时器每秒计数多少次
@@ -808,36 +634,40 @@ void main()
 
                         bool canSmooth = livePose.valid && incoming.valid && now - lastReceiveTime < 300;
 
-                        if (canSmooth) {
+                        if (canSmooth && !IsInStopZone(incoming.wristX)) {
                             incoming.wristX = SmoothWristX(livePose.wristX, incoming.wristX);
                         }
 
                         livePose = incoming;
                         lastReceiveTime = now;
 
-                        std::cout << "[UDP] " << packet << " | Smooth X = " << livePose.wristX << '\n';
+                        // std::cout << "[UDP] " << packet << " | Smooth X = " << livePose.wristX << '\n';
                     }
                 }
 
-                if (actions.pauseRequested) { // 按下P，主循环切换状态
+                if (actions.pauseRequested && !scene.IsGameOver()) { // 按下P，主循环切换状态
                     isPaused = !isPaused;
                     std::cout << (isPaused ? "[Game] Paused\n" : "[Game] Resumed\n");
                 }
 
                 if (actions.toggleInputModeRequested) {
-                    useSimulatedInput = !useSimulatedInput;
+                    usePoseInput = !usePoseInput;
 
-                    std::cout << (useSimulatedInput ? "[Input] Live Pose\n" : "[Input] Keyboard\n");
+                    std::cout << (usePoseInput ? "[Input] Live Pose\n" : "[Input] Keyboard\n");
                 }
 
                 if (actions.toggleSimulatedValidityRequested) {
-                    simulatedWristValid = !simulatedWristValid;
-                    std::cout << (simulatedWristValid ? "[Simulated input] Valid\n" : "[Simulated input] Invalid\n");
+                    poseControlEnabled = !poseControlEnabled;
+                    std::cout << (poseControlEnabled ? "[Simulated input] Valid\n" : "[Simulated input] Invalid\n");
                 }
 
                 if (actions.resetRequested) {
                     Entity oldPlayer = scene.player;
+
                     scene.Reset();
+                    isPaused = false;
+                    feedbackEndTime = 0;
+
                     camera.position = Vec2{ 0.0f, 0.0f };
 
                     std::cout << "[Scene] Reset | New player ID: " << scene.player
@@ -861,6 +691,8 @@ void main()
 
                 if (actions.loadRequested) {
                     if (scene.Load(savePath)) {
+                        isPaused = false;
+                        feedbackEndTime = 0;
                         camera.position = Vec2{};
                         std::cout << "Loaded: " << savePath << " | Score: " << scene.score << '\n';
                     }
@@ -875,20 +707,22 @@ void main()
 
                 const InputState input = ReadInputState();
 
-                if (!isPaused) {
+                if (!isPaused && !scene.IsGameOver()) {
                     Vec2 playerDirection = input.playerDirection;
 
-                    if (useSimulatedInput) {
+                    if (usePoseInput) {
                         playerDirection = Vec2{ 0.0f, 0.0f };
 
                         Uint64 currentTime = SDL_GetTicks64();
 
                         bool isFresh = currentTime - lastReceiveTime < 300;
 
-                        if (livePose.valid && isFresh && simulatedWristValid) {
+                        if (livePose.valid && isFresh && poseControlEnabled) {
                             playerDirection = MapWristXToDirection(livePose.wristX);
                         }
                     }
+
+                    playerDirection.y = 0.0f;
 
                     playerControlSystem.Update(scene.world, scene.player, playerDirection, moveSpeed);
 
@@ -916,10 +750,45 @@ void main()
                         scene.world.GetTransform(scene.player).position = previousPlayerPosition;
                     }
 
-                    if (collisionSystem.Overlaps(scene.world, scene.player, scene.collectible)) {
-                        scene.DestroyEntity(scene.collectible);
-                        ++scene.score;
-                        std::cout << "Score: " << scene.score << '\n';
+                    if (scene.world.HasTransform(scene.collectible) &&
+                        scene.world.HasAABB(scene.collectible)) {
+
+                        float coinY =
+                            scene.world.GetTransform(scene.collectible).position.y;
+
+                        float halfHeight =
+                            scene.world.GetAABB(scene.collectible).halfExtents.y;
+
+                        bool caught = collisionSystem.Overlaps(
+                            scene.world, scene.player, scene.collectible
+                        );
+
+                        bool missed = coinY + halfHeight < -1.0f;
+
+                        if (caught || missed) {
+                            lastCaught = caught;
+                            feedbackEndTime = SDL_GetTicks64() + 200;
+
+                            if (caught) {
+                                ++scene.score;
+                                std::cout << "Score: " << scene.score << '\n';
+                            }
+                            else {
+                                --scene.lives;
+                                std::cout << "Lives: " << scene.lives << '\n';
+                            }
+
+                            scene.DestroyEntity(scene.collectible);
+
+                            if (!scene.IsGameOver()) {
+                                scene.SpawnCollectible();
+                            }
+                            else {
+                                std::cout << "Game Over!\n";
+
+                                std::cout << "Final Score: " << scene.score << '\n';
+                            }
+                        }
                     }
 
                     camera.position.x += input.cameraDirection.x * cameraSpeed * deltaTime;
@@ -941,20 +810,52 @@ void main()
                 Mat4 viewMatrix = CreateModelMatrix(-camera.position.x, -camera.position.y, 0.0f, 1.0f, 1.0f);
 
                 // 指定OpenGL清屏颜色 OpenGL颜色范围是：0.0 ～ 1.0  红、绿、蓝、透明度
-                glClearColor(
-                    0.12f,
-                    0.12f,
-                    0.18f,
-                    1.0f
-                );
+                if (scene.IsGameOver()) {
+                    // 游戏结束
+                    glClearColor(0.22f, 0.05f, 0.08f, 1.0f);
+
+                }
+                else if (SDL_GetTicks64() < feedbackEndTime) {
+                    if (lastCaught) {
+                        // 接住金币
+                        glClearColor(0.08f, 0.35f, 0.15f, 1.0f);
+
+                    }
+                    else {
+                        // 漏掉金币
+                        glClearColor(0.45f, 0.10f, 0.10f, 1.0f);
+
+                    }
+                }
+                else {
+                    // 正常游戏
+                    glClearColor(0.12f, 0.12f, 0.18f, 1.0f);
+
+                }
 
                 // 清除颜色缓冲区
                 glClear(GL_COLOR_BUFFER_BIT);
 
                 BeginScene(renderer, viewMatrix); // 选择Shader、发送Camera矩阵、选择纹理单元并绑定VAO
 
-                for (Entity entity : scene.world.GetDrawableEntities()) { // 依次取出需要绘制的Entity ID
-                    DrawEntity(renderer, scene.world, entity, texture.GetId());
+                for (Entity entity : scene.world.GetDrawableEntities()) {
+
+                    if (entity == scene.player) {
+                        DrawEntity(
+                            renderer,
+                            scene.world,
+                            entity,
+                            playerTexture.GetId()
+                        );
+                    }
+                    else if (entity == scene.collectible) {
+                        DrawEntity(
+                            renderer,
+                            scene.world,
+                            entity,
+                            coinTexture.GetId()
+                        );
+                    }
                 }
 
                 EndScene();
@@ -972,12 +873,22 @@ void main()
                     const double fps = statsFrameCount / elapsedSeconds;
                     const double averageFrameMs = elapsedSeconds * 1000.0 / statsFrameCount;
 
+                    std::string gameStatus = "Running";
+
+                    if (scene.IsGameOver()) {
+                        gameStatus = "GAME OVER - Press R";
+                    }
+                    else if (isPaused) {
+                        gameStatus = "Paused";
+                    }
+
                     const std::string title = std::format(
-                        "MiniGameRuntime | FPS {:.1f} | Score {} | {} | {} | {}",
+                        "Pose Catch | FPS {:.1f} | Score {} | Lives {} | {} | {} | {}",
                         fps,
                         scene.score,
-                        isPaused ? "Paused" : "Running",
-                        useSimulatedInput ? "Live Pose" : "Keyboard",
+                        scene.lives,
+                        gameStatus,
+                        usePoseInput ? "Live Pose" : "Keyboard",
                         SDL_GetKeyboardFocus() == window ? "Focused" : "No Focus"
                     );
 
