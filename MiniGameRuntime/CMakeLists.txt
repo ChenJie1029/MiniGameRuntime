@@ -56,12 +56,6 @@ add_executable(MiniGameRuntime
     "include/Input/PoseInput.h" 
     "src/Input/PoseInput.cpp")
 
-    target_compile_definitions(
-        MiniGameRuntime
-        PRIVATE
-        MGR_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/"
-)
-
 # ============================================
 # 5. 指定头文件搜索路径
 # ============================================
@@ -79,6 +73,20 @@ target_include_directories(MiniGameRuntime PRIVATE
 # ============================================
 set_target_properties(MiniGameRuntime PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+)
+
+set(GAME_ASSETS "${CMAKE_BINARY_DIR}/bin/assets")
+
+configure_file(
+    assets/player.png
+    "${GAME_ASSETS}/player.png"
+    COPYONLY
+)
+
+configure_file(
+    assets/coin.png
+    "${GAME_ASSETS}/coin.png"
+    COPYONLY
 )
 
 # ============================================

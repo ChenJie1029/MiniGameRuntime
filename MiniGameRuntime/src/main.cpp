@@ -314,6 +314,21 @@ void main()
         return 1;
     }
 
+    char* basePath = SDL_GetBasePath();
+
+    if (basePath == nullptr) {
+        std::cerr << "Failed to get base path: "
+            << SDL_GetError() << '\n';
+
+        SDL_Quit();
+        return 1;
+    }
+
+    const std::string assetDir =
+        std::string(basePath) + "assets/";
+
+    SDL_free(basePath);
+
     // 要求SDL创建OpenGL 3.3核心模式上下文
     SDL_GL_SetAttribute(
         SDL_GL_CONTEXT_MAJOR_VERSION,
@@ -442,9 +457,9 @@ void main()
             -0.5f,  0.5f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f
         };
 
-        const std::string playerPath = std::string(MGR_ASSET_DIR) + "player.png";
+        const std::string playerPath = assetDir + "player.png";
 
-        const std::string coinPath = std::string(MGR_ASSET_DIR) + "coin.png";
+        const std::string coinPath = assetDir + "coin.png";
 
         Texture2D playerTexture;
         Texture2D coinTexture;

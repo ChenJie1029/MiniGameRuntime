@@ -1,4 +1,5 @@
 #define STB_IMAGE_IMPLEMENTATION
+#define STBI_WINDOWS_UTF8
 
 #include "ThirdParty/stb_image.h"
 #include "Resources/Texture2D.h"
