@@ -1,0 +1,15 @@
+{
+    "version": 3,
+    "configurePresets": [
+        {
+            "name": "x64-release-local",
+            "displayName": "x64 Release (Local)",
+            "inherits": "x64-release",
+            "cacheVariables": {
+                "CMAKE_TRY_COMPILE_CONFIGURATION": "Release",
+                "FETCHCONTENT_SOURCE_DIR_SDL2": "${sourceDir}/out/build/x64-debug/_deps/sdl2-src",
+                "FETCHCONTENT_SOURCE_DIR_GLAD": "${sourceDir}/out/build/x64-debug/_deps/glad-src"
+            }
+        }
+    ]
+}
